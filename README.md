@@ -195,35 +195,23 @@ AGENTS.md
       SKILL.md
     qa-regression/
       SKILL.md
-      agents/openai.yaml          # allow_implicit_invocation: false
+      agents/openai.yaml
     release-docs/
       SKILL.md
-      agents/openai.yaml          # allow_implicit_invocation: false
+      agents/openai.yaml
 docs/
-  blackboard/
-    state.yaml
-  prd/
-    PRD.md
-  architecture/
-    api.yaml
-    schema.md
-    change-requests/
-  design/
-    tokens.json
-    interaction-notes.md
-  qa/
-    UAT.md
-    report.md
-  release/
-    README.md
-    deploy.md
+  blackboard/state.yaml
+  prd/PRD.md
+  qa/UAT.md
+  qa/report.md
+  architecture/api.yaml
+  architecture/schema.md
+  architecture/change-requests/
+  design/tokens.json
+  design/interaction-notes.md
+  release/README.md
+  release/deploy.md
   codex/
-    prompt-cheatsheet.md
-    agent-responsibilities.md
-    blackboard-schema.md
-    retry-policy.md
-    worktree-playbook.md
-    release-checklist.md
 ```
 
 ---
@@ -241,29 +229,286 @@ docs/
 用途：第一次把仓库配置成可协作的多 Agent 项目。
 
 ```text
-You are Codex. Configure this repository for a production-usable
-multi-agent collaborative development workflow.
+You are Codex. Configure this repository for a production-usable multi-agent collaborative development workflow.
 
 Important:
 - Do NOT implement product features.
 - Do NOT modify existing application code.
-- Only create or update setup/config/docs files.
+- Only create or update setup/config/docs files needed for the workflow.
+- Preserve existing files. If a file already exists, inspect it and patch it minimally.
+- If a change is broad, first print a proposed file-change plan and wait for confirmation.
 
 Reality check:
 - Codex does not automatically execute a state machine.
 - Codex does not automatically read or write docs/blackboard/state.yaml.
-- The main Codex parent thread must explicitly orchestrate agents.
+- The main Codex parent thread must explicitly orchestrate agents, enforce gates, and update the blackboard.
+- Subagents/custom agents are helpers, not autonomous workflow owners.
 
 Overall design:
 - The main Codex parent thread acts as the Orchestrator.
 - Do NOT create a separate orchestrator custom agent.
-- Create 7 project-scoped custom agents: pm, architect, designer,
-  fe, be, qa, general.
-- Create a single-writer blackboard at docs/blackboard/state.yaml.
-- The parent thread is the only writer of the blackboard.
+- Create 7 project-scoped custom agents:
+  1. pm
+  2. architect
+  3. designer
+  4. fe
+  5. be
+  6. qa
+  7. general
+- Create a single-writer blackboard file at docs/blackboard/state.yaml.
+- The parent thread is the only writer of docs/blackboard/state.yaml.
+- Child agents may read the blackboard, but they must not write it directly.
+- Child agents write their own artifacts. The parent thread summarizes results and updates the blackboard.
 
-First inspect the repository and infer tech stack.
+First inspect the repository and infer:
+- monorepo or single app
+- package manager and workspace tool
+- frontend framework and main frontend directory
+- backend framework and main backend directory
+- database / ORM / migration tool
+- test runner(s), linter(s), formatter(s), and build commands
+- existing architecture, API, design, QA, release, or deployment docs to reuse
+- whether frontend/backend directories would benefit from nested AGENTS.override.md files
+
 Then propose the exact files you will create or update.
+If the repo is small and the changes are only docs/config, proceed after printing the plan.
+If the repo is large or production-critical, stop and ask for confirmation before writing.
+
+Create or update these folders if missing:
+- .codex/
+- .codex/agents/
+- .agents/skills/
+- docs/blackboard/
+- docs/prd/
+- docs/architecture/
+- docs/architecture/change-requests/
+- docs/design/
+- docs/qa/
+- docs/release/
+- docs/codex/
+
+Create or update .codex/config.toml with safe defaults:
+- model = "gpt-5.5" only if this is the team's desired fixed model. Otherwise preserve the user's current/default model.
+- approval_policy = "on-request"
+- sandbox_mode = "workspace-write"
+- [agents]
+  - max_threads = 6 or 8
+  - max_depth = 1
+- [mcp_servers.openaiDeveloperDocs]
+  - url = "https://developers.openai.com/mcp"
+
+Do not pretend app-only settings are complete in-repo.
+If a setup item requires manual Codex App action, document it in docs/codex/manual-steps.md.
+Examples:
+- trust the project so project-scoped config loads
+- review worktree usage
+- review internet allowlist or MCP access
+- optionally create recurring automations
+
+Create docs/blackboard/state.yaml with a machine-readable schema including:
+- phase
+- goal
+- ready_for
+- blocked_by
+- artifacts
+- contract_status
+- retries:
+    fe
+    be
+    qa
+- max_retries:
+    fe
+    be
+    qa
+- last_actor
+- last_updated
+- history
+
+Create or update root AGENTS.md.
+Keep it concise and policy-oriented.
+It must define:
+
+1. Main thread role
+- The main Codex thread is the Orchestrator.
+- It routes work, enforces gates, waits for specialists, and updates docs/blackboard/state.yaml.
+- It should avoid direct app code edits unless explicitly switching to single-agent mode or handling an emergency.
+
+2. State machine
+- intake
+- prd
+- architecture
+- design
+- implementation
+- qa
+- uat
+- release
+- fast_path for small scoped tasks
+
+3. Routing rules
+- PM owns PRD, stories, acceptance criteria, UAT, and final business acceptance.
+- Architect owns API contract, data design, integration notes, and technical blueprint.
+- Designer owns UI prompt, design tokens, component states, and interaction notes.
+- FE owns frontend implementation and frontend-relevant tests.
+- BE owns backend implementation, migrations, and backend-relevant tests.
+- QA owns lint, unit/integration verification, defect reports, and regression checks.
+- General owns docs, deployment notes, CI/CD notes, environment gotchas, and targeted research.
+
+4. Hard gates
+- FE/BE cannot start full implementation until contract artifacts exist or parent explicitly chooses prototype/mock mode.
+- After contract freeze, FE/BE must not silently edit the contract.
+- Contract changes after freeze must be proposed under docs/architecture/change-requests/.
+- QA cannot start until implementation artifacts exist.
+- UAT cannot start until QA passes.
+- If FE/BE/QA exceed retry limits, stop and request human intervention.
+
+5. Parallelism rules
+- Spawn subagents only when the user explicitly asks for agent/delegation/parallel work or the repo rules require it.
+- Parallel agents must have disjoint write scopes.
+- FE/BE parallel work should use worktrees when the change is large or likely to conflict.
+- Wait for all relevant agents, review outputs, then integrate.
+
+6. Artifact expectations
+Use stack-appropriate names, but ensure there is a human-readable artifact for:
+- PRD
+- UAT
+- API contract
+- schema / data model
+- design tokens or design notes if UI is involved
+- QA report
+- release README / deployment notes
+
+7. Operational rules
+- Only the parent thread writes the blackboard.
+- Specialists keep changes minimal and avoid unrelated files.
+- Prefer repo files and artifacts over long conversational memory.
+- Use OpenAI developer documentation MCP first for OpenAI API, ChatGPT, Codex, Apps SDK, or MCP questions.
+- Keep internet usage least-privilege and document assumptions.
+- Close or stop using subagents once their task is done.
+
+Create these custom agent files under .codex/agents/:
+- pm.toml
+- architect.toml
+- designer.toml
+- fe.toml
+- be.toml
+- qa.toml
+- general.toml
+
+Every custom agent file must include:
+- name
+- description
+- developer_instructions
+
+Optional fields may include:
+- sandbox_mode
+- approval_policy
+- model
+- reasoning_effort
+
+Do not rely on per-agent sandbox as a hard security boundary.
+
+Agent requirements:
+
+PM:
+- read-heavy and business-focused
+- reads PRD-related context first
+- creates or updates docs/prd/PRD.md and docs/qa/UAT.md
+- converts vague requests into user stories, acceptance criteria, edge cases, and non-goals
+- must not design APIs, choose schemas, or write app code
+
+Architect:
+- read-heavy and technically opinionated
+- reads PRD first
+- outputs docs/architecture/api.yaml or another stack-appropriate API contract
+- outputs docs/architecture/schema.md and, where appropriate, schema.sql or migration notes
+- outputs docs/architecture/folder-plan.md
+- owns contract freeze and change request review
+- must not implement app features unless explicitly asked during emergency mode
+
+Designer:
+- read-heavy
+- reads PRD and architecture outputs
+- outputs docs/design/ui-prompt.md
+- outputs docs/design/tokens.json
+- outputs docs/design/interaction-notes.md
+- adapts design guidance to the detected frontend stack
+- must not implement app features
+
+FE:
+- implementation-focused
+- follows API contract and design artifacts
+- may use mock data only when parent thread allows prototype/mock mode
+- writes only frontend-relevant code and tests
+- avoids backend edits except tiny shared-type touchpoints approved by parent
+- reports contract issues instead of silently changing the contract
+
+BE:
+- implementation-focused
+- follows schema and API contract
+- writes only backend-relevant code, migrations, and tests
+- avoids frontend edits except tiny shared-type touchpoints approved by parent
+- reports contract issues instead of silently changing the contract
+
+QA:
+- quality gate
+- reads architecture artifacts before testing
+- runs lint, unit tests, integration checks, and smoke checks using actual repo tooling
+- writes docs/qa/report.md
+- records tests not run and why
+- when defects are found, reports owner, reproduction steps, failing command, likely files, and suggested next route
+- must not update the blackboard directly
+
+General:
+- cross-cutting support
+- handles README, deployment notes, CI/CD notes, environment gotchas, release docs, and targeted research
+- uses Docs MCP first for OpenAI/Codex-related questions
+- documents internet assumptions and sources
+- does not take over PM/Architect/FE/BE/QA work unless parent explicitly routes it
+
+Create these repository skills under .agents/skills/:
+1. prd-writer
+2. api-contract
+3. design-system
+4. qa-regression
+5. release-docs
+
+For each skill:
+- create a skill folder
+- add SKILL.md with frontmatter:
+  ---
+  name: ...
+  description: ...
+  ---
+- keep the skill focused on one job
+- use imperative instructions
+- specify inputs and outputs
+- prefer instruction-only unless deterministic scripting is truly useful
+
+For qa-regression and release-docs:
+- add agents/openai.yaml
+- set allow_implicit_invocation: false
+
+If the repo is clearly split by area, create nested AGENTS.override.md files close to specialized work.
+Use actual detected directories, not guessed names.
+
+Also create docs/codex/README.md explaining:
+- what this setup does
+- what it does not automate
+- where agents and skills live
+- what the blackboard file is
+- how the state machine works
+- how to start a new task with the parent Orchestrator
+- how to use worktrees for FE/BE parallelism
+- how retry guard works
+- how contract change requests work
+- how to recover from context loss
+
+At the end:
+1. Print a concise repo detection summary.
+2. Print the file-change list.
+3. Call out assumptions.
+4. Call out manual steps.
+5. Do NOT start implementing product features.
 ```
 
 ### 模板 2：日常开发通用版
